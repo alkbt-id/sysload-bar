@@ -26,6 +26,7 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
             button.target = self
             button.action = #selector(toggle)
             button.imagePosition = .imageOnly
+            button.setAccessibilityLabel("SysLoad")
         }
 
         // A tick changes several properties at once: one redraw after all of them.
@@ -68,53 +69,8 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
         button.image = Self.image(cpu: model.cpu.total, gpu: model.gpu?.utilization, power: model.power,
                                   temperature: model.temps.cpuMax, network: model.network,
                                   ollama: model.ollamaState, torch: model.torchState)
-        var tip = ["ЦП \(Fmt.percent(model.cpu.total)) · \(Fmt.degrees(model.temps.cpuMax)) · "
-            + "GPU \(model.gpu.map { Fmt.percent($0.utilization) } ?? "—") · Mac \(Fmt.watts(model.power))", network]
-        if let o = model.ollama, let state = model.ollamaState {
-            let line = switch state {
-            case .noModel: "Ollama: ни одна модель не загружена"
-            case .loaded(_, let busy):
-                activity(busy: busy) + o.loaded.map(\.name).joined(separator: ", ")
-                    + " — \(Fmt.bytes(o.memory, binary: true)) из \(Fmt.bytes(Ollama.gpuMemory, binary: true)) памяти GPU"
-            }
-            tip.append(line)
-        }
-        if let state = model.torchState {
-            let memory = model.torch.reduce(0) { $0 + $1.memory }
-            tip.append(torchActivity(busy: state.busy) + model.torch.map(\.project).joined(separator: ", ")
-                + " — \(Fmt.bytes(memory, binary: true)) из \(Fmt.bytes(Ollama.gpuMemory, binary: true)) памяти GPU")
-        }
-        tip.append("Нажмите, чтобы открыть панель")
-        button.toolTip = tip.joined(separator: "\n")
-    }
-
-    /// "Кабель (USB 10/100/1000 LAN): через него VPN (utun5) · Wi-Fi: подключён".
-    private var network: String {
-        let n = model.network
-        func state(_ link: NetStatus.Link) -> String {
-            switch link {
-            case .off: "отключён"
-            case .up: "подключён"
-            case .vpn: "через него VPN" + (n.tunnel.map { " (\($0))" } ?? "") + (n.proxy.map { " и прокси (\($0))" } ?? "")
-            case .proxy: "через него прокси" + (n.proxy.map { " (\($0))" } ?? "") + ", только для программ, которые его используют"
-            }
-        }
-        return "Кабель" + (n.cableName.map { " (\($0))" } ?? "") + ": \(state(n.cable)) · Wi-Fi: \(state(n.wifi))"
-            + (n.secured ? "" : " · VPN и прокси выключены")
-    }
-
-    /// "Ollama отвечает: ", or within the hold after a reply "Ollama, ответ 12 с назад: ".
-    private func activity(busy: Bool) -> String {
-        guard busy, let at = model.ollamaActiveAt else { return "Ollama: " }
-        let ago = model.now.timeIntervalSince(at)
-        return ago < AppModel.interval ? "Ollama отвечает: " : "Ollama, ответ \(Fmt.duration(ago)) назад: "
-    }
-
-    /// "PyTorch считает: ", or within the hold "PyTorch, считал 12 с назад: ".
-    private func torchActivity(busy: Bool) -> String {
-        guard busy, let at = model.torchActiveAt else { return "PyTorch: " }
-        let ago = model.now.timeIntervalSince(at)
-        return ago < AppModel.interval ? "PyTorch считает: " : "PyTorch, считал \(Fmt.duration(ago)) назад: "
+        // No toolTip: on macOS 27.2 a status item's tooltip gets stuck after the pointer crosses the menu bar,
+        // and every toolTip change moves it under the pointer, so text refreshed each tick dragged it across the screen.
     }
 
     static func image(cpu: Double, gpu: Double?, power: Double?, temperature: Double?, network: NetStatus,
