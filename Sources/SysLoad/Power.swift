@@ -1,5 +1,6 @@
 import Foundation
 import IOKit
+import IOKit.ps
 
 /// Power drawn by the whole Mac, from the SMC key PSTR ("system total"). Needs no root, unlike `powermetrics`.
 /// Battery telemetry in the IORegistry has about the same number, but it stays unchanged for tens of seconds.
@@ -55,5 +56,32 @@ final class PowerMeter {
         var size = MemoryLayout<Message>.stride
         let kr = IOConnectCallStructMethod(connection, Self.handleEvent, &input, size, &output, &size)
         return kr == KERN_SUCCESS && output.result == 0 ? output : nil
+    }
+}
+
+/// The power the Mac and its adapter agreed on (over USB-C PD it picks one of the voltages the adapter offers).
+/// A public API, about 0.15 ms per read.
+struct PowerAdapter {
+    var watts: Int
+    var volts: Double?
+    var amps: Double?
+
+    enum Supply {
+        case adapter(PowerAdapter)
+        case battery
+        case unknown        // e.g. a desktop Mac, which doesn't describe its power supply
+    }
+
+    static func supply() -> Supply {
+        if let d = IOPSCopyExternalPowerAdapterDetails()?.takeRetainedValue() as? [String: Any],
+           let watts = (d[kIOPSPowerAdapterWattsKey] as? NSNumber)?.intValue, watts > 0 {
+            // Millivolts and milliamps. The voltage key has no public constant.
+            let mV = (d["AdapterVoltage"] as? NSNumber)?.doubleValue
+            let mA = (d[kIOPSPowerAdapterCurrentKey] as? NSNumber)?.doubleValue
+            return .adapter(PowerAdapter(watts: watts, volts: mV.map { $0 / 1000 }, amps: mA.map { $0 / 1000 }))
+        }
+        let info = IOPSCopyPowerSourcesInfo().takeRetainedValue()
+        let source = IOPSGetProvidingPowerSourceType(info)?.takeUnretainedValue() as String?
+        return source == kIOPSBatteryPowerValue ? .battery : .unknown
     }
 }

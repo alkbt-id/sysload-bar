@@ -177,10 +177,26 @@ private struct CPUSection: View {
             Columns {
                 KV(key: "Темп. макс", value: Fmt.degrees(model.temps.cpuMax), swatch: Palette.temperature, valueColor: Palette.color(Fmt.heat(model.temps.cpuMax)))
                 KV(key: "Темп. средн.", value: Fmt.degrees(model.temps.cpuAvg))
+                KV(key: "Потребление", value: Fmt.watts(model.power))
+                    .help("Сколько сейчас потребляет весь Mac; мгновенный замер, поэтому число скачет")
             } right: {
                 KV(key: "SSD", value: Fmt.degrees(model.temps.ssd))
                 KV(key: "Батарея", value: Fmt.degrees(model.temps.battery))
+                KV(key: "Блок питания", value: supply.0)
+                    .help(supply.1)
             }
+        }
+    }
+
+    /// "140 Вт", and a tooltip with the voltage and current it was agreed at.
+    private var supply: (String, String) {
+        switch model.supply {
+        case .adapter(let a):
+            let detail = a.volts.flatMap { v in a.amps.map { String(format: "%.0f В × %.1f А", v, $0).replacingOccurrences(of: ".", with: ",") } }
+            return (Fmt.watts(Double(a.watts)),
+                    "Мощность, о которой Mac договорился с блоком питания" + (detail.map { ": \($0)" } ?? ""))
+        case .battery: return ("нет", "Mac работает от батареи")
+        case .unknown: return ("—", "")
         }
     }
 }

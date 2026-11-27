@@ -28,6 +28,7 @@ final class AppModel: ObservableObject {
     @Published var disk: DiskInfo?
     @Published var temps = Temperatures()
     @Published var power: Double?                // W, whole Mac; nil: no such sensor
+    @Published var supply = PowerAdapter.Supply.unknown
     @Published var interface: (name: String, ip: String?)?
     @Published var network = NetStatus()         // cable and Wi-Fi: off, up, or carrying the VPN or proxy
     @Published var history: [Sample] = []
@@ -119,6 +120,7 @@ final class AppModel: ObservableObject {
 
     func refreshDetails() {
         load = Sampler.loadAverage()
+        supply = PowerAdapter.supply()
         disk = Sampler.disk()
         interface = Sampler.primaryInterface()
         refreshOllama(details: true)

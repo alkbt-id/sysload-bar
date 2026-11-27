@@ -72,6 +72,7 @@ enum Snapshot {
         m.gpu = GPUInfo(utilization: 0.24, memoryUsed: 1_810_000_000, memoryAllocated: 4_590_000_000)
         m.temps = Temperatures(cpuMax: 59, cpuAvg: 54, ssd: 33, battery: 30)
         m.power = 23
+        m.supply = .adapter(PowerAdapter(watts: 140, volts: 28, amps: 5))
         m.disk = DiskInfo(total: 1_000_000_000_000, free: 550_000_000_000)
         m.interface = ("en0", "192.168.1.24")
         m.network = NetStatus(cable: .vpn, wifi: .up, cableName: "USB 10/100/1000 LAN", tunnel: "utun4")
