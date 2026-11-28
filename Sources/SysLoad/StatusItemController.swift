@@ -2,10 +2,11 @@ import AppKit
 import SwiftUI
 import Combine
 
-/// Menu bar item: "LAN" over "WI-FI", gray when off, blue when the VPN goes over it, violet when a proxy does, green when
-/// they go over the other, red when both are off; then "CPU 15%" over "GPU 24%", then "PWR 15W" (the whole Mac)
-/// over "TMP 50°" (hottest CPU die sensor), in two small lines, with Ollama and PyTorch indicators before the numbers
-/// while they run.
+/// Menu bar item: a cable icon over a Wi-Fi icon, gray when off, blue when the VPN goes over it, violet when a proxy does,
+/// green when they go over the other, red when both are off; then a chip icon with "15%" (CPU) over a monitor icon
+/// with "24%" (GPU), then "15W" (the whole Mac)
+/// over "50°" (hottest CPU die sensor), in two small lines, with Ollama (only while a model is loaded) and PyTorch
+/// indicators before the numbers. Labels are short and icons stand for words: the menu bar has little width.
 /// Everything else lives in the panel.
 @MainActor
 final class StatusItemController: NSObject, NSPopoverDelegate {
@@ -75,39 +76,45 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
 
     static func image(cpu: Double, gpu: Double?, power: Double?, temperature: Double?, network: NetStatus,
                       ollama: OllamaState? = nil, torch: TorchState? = nil) -> NSImage {
-        let labelFont = NSFont.systemFont(ofSize: 8, weight: .semibold)
         let valueFont = NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .bold)
-        let netFont = NSFont.systemFont(ofSize: 10, weight: .bold)
         let baselines: [CGFloat] = [12, 2]
-        let labelAttributes: [NSAttributedString.Key: Any] = [.font: labelFont, .foregroundColor: NSColor.secondaryLabelColor]
-
-        // Network, left-aligned: "LAN" over "WI-FI", colored by state.
-        let netRows = [("LAN", network.cable), ("WI-FI", network.wifi)].map { text, link in
-            NSAttributedString(string: text, attributes: [.font: netFont, .foregroundColor: Palette.link(link, vpn: network.secured)])
+        /// Draws `icon` centered on the text line at `baseline`, in a slot `width` wide starting at `x`.
+        func drawIcon(_ icon: NSImage, x: CGFloat, width: CGFloat, baseline: CGFloat) {
+            let center = baseline + valueFont.capHeight / 2
+            icon.draw(in: NSRect(x: x + (width - icon.size.width) / 2, y: center - icon.size.height / 2,
+                                 width: icon.size.width, height: icon.size.height))
         }
-        let glyphsLeft = ceil(netRows.map { $0.size().width }.max() ?? 0) + 8
-        // Each column: its widest value, then a line per baseline as (label, text, load for color).
-        let columns: [(widest: String, rows: [(String, String, Double)])] = [
-            ("100%", [("CPU", Fmt.percent(cpu), cpu), ("GPU", gpu.map(Fmt.percent) ?? "—", gpu ?? 0)]),
-            ("100W", [("PWR", Fmt.watts(power, unit: "W"), Fmt.powerLoad(power)), ("TMP", Fmt.degrees(temperature), Fmt.heat(temperature))]),
+
+        // Network: a cable over Wi-Fi, colored by state.
+        let netRows = [("cable.connector.horizontal", network.cable, "LAN"), ("wifi", network.wifi, "Wi-Fi")].map { name, link, label in
+            symbol(name, color: Palette.link(link, vpn: network.secured), name: label, size: 9) ?? NSImage()
+        }
+        let netWidth = ceil(netRows.map(\.size.width).max() ?? 0)
+        let glyphsLeft = netWidth + 8
+        // Each column: its widest value, then a line per baseline as (label icon, text, load for color).
+        // CPU is a chip, GPU a monitor (SF Symbols has no GPU icon); watts and degrees need no label, their units tell them apart.
+        let columns: [(widest: String, rows: [(NSImage?, String, Double)])] = [
+            ("100%", [(symbol("cpu", color: .secondaryLabelColor, name: "CPU", size: 8), Fmt.percent(cpu), cpu),
+                      (symbol("display", color: .secondaryLabelColor, name: "GPU", size: 8), gpu.map(Fmt.percent) ?? "—", gpu ?? 0)]),
+            ("100W", [(nil, Fmt.watts(power, unit: "W"), Fmt.powerLoad(power)), (nil, Fmt.degrees(temperature), Fmt.heat(temperature))]),
         ]
 
         let glyphs = [ollama.flatMap(indicator), torch.flatMap(indicator)].compactMap { $0 }
         var right = glyphs.reduce(glyphsLeft - 6) { $0 + ceil($1.size.width) + 4 }
         let cells = columns.map { column in
-            let labels = column.rows.map { NSAttributedString(string: $0.0, attributes: labelAttributes) }
+            let labels = column.rows.map(\.0)
             let values = column.rows.map { NSAttributedString(string: $0.1, attributes: [.font: valueFont, .foregroundColor: Palette.barColor($0.2)]) }
             let left = right + 6
-            let labelWidth = ceil(labels.map { $0.size().width }.max() ?? 0)
+            let labelWidth = ceil(labels.compactMap { $0?.size.width }.max() ?? 0)
             // Fixed value width, right-aligned: the item doesn't jitter as numbers change.
-            right = left + labelWidth + 3 + ceil((column.widest as NSString).size(withAttributes: [.font: valueFont]).width)
-            return (left: left, right: right, labels: labels, values: values)
+            right = left + (labelWidth > 0 ? labelWidth + 3 : 0) + ceil((column.widest as NSString).size(withAttributes: [.font: valueFont]).width)
+            return (left: left, labelWidth: labelWidth, right: right, labels: labels, values: values)
         }
         let width = right
 
         // draw(at:) takes the line's bottom-left corner; the baseline sits `descender` above it.
         let img = NSImage(size: NSSize(width: width, height: 22), flipped: false) { _ in
-            for (i, baseline) in baselines.enumerated() { netRows[i].draw(at: NSPoint(x: 0, y: baseline + netFont.descender)) }
+            for (i, baseline) in baselines.enumerated() { drawIcon(netRows[i], x: 0, width: netWidth, baseline: baseline) }
             var x = glyphsLeft
             for glyph in glyphs {
                 glyph.draw(in: NSRect(origin: NSPoint(x: x, y: (22 - glyph.size.height) / 2), size: glyph.size))
@@ -115,7 +122,7 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
             }
             for cell in cells {
                 for (i, baseline) in baselines.enumerated() {
-                    cell.labels[i].draw(at: NSPoint(x: cell.left, y: baseline + labelFont.descender))
+                    if let label = cell.labels[i] { drawIcon(label, x: cell.left, width: cell.labelWidth, baseline: baseline) }
                     cell.values[i].draw(at: NSPoint(x: cell.right - cell.values[i].size().width, y: baseline + valueFont.descender))
                 }
             }
@@ -125,10 +132,11 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
         return img
     }
 
-    /// Dim: Ollama runs but no model is in memory. With models: green to red as they fill the GPU memory, filled while generating.
+    /// None while Ollama runs with no model in memory, to save width; the panel still shows it.
+    /// With models: green to red as they fill the GPU memory, filled while generating.
     private static func indicator(_ state: OllamaState) -> NSImage? {
         switch state {
-        case .noModel: symbol("brain", color: .tertiaryLabelColor, name: "Ollama")
+        case .noModel: nil
         case .loaded(let memory, let busy): symbol(busy ? "brain.fill" : "brain", color: Palette.gradient(memory), name: "Ollama")
         }
     }
@@ -138,8 +146,8 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
         symbol(state.busy ? "flame.fill" : "flame", color: Palette.gradient(state.memory), name: "PyTorch")
     }
 
-    private static func symbol(_ symbol: String, color: NSColor, name: String) -> NSImage? {
-        let config = NSImage.SymbolConfiguration(pointSize: 12, weight: .semibold)
+    private static func symbol(_ symbol: String, color: NSColor, name: String, size: CGFloat = 12) -> NSImage? {
+        let config = NSImage.SymbolConfiguration(pointSize: size, weight: size < 12 ? .bold : .semibold)
             .applying(NSImage.SymbolConfiguration(paletteColors: [color]))
         return NSImage(systemSymbolName: symbol, accessibilityDescription: name)?.withSymbolConfiguration(config)
     }

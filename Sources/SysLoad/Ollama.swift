@@ -25,7 +25,7 @@ struct OllamaActivity {
 
 /// The menu bar indicator; nil (no indicator) when Ollama isn't running.
 enum OllamaState {
-    case noModel
+    case noModel                                // running, nothing in memory: no indicator either, only the panel shows it
     case loaded(memory: Double, busy: Bool)     // memory: share of `Ollama.gpuMemory` the models take
 }
 
