@@ -4,7 +4,7 @@ import Combine
 
 /// Menu bar item: a cable icon over a Wi-Fi icon, gray when off, blue when the VPN goes over it, violet when a proxy does,
 /// green when they go over the other, red when both are off; then a chip icon with "15%" (CPU) over a monitor icon
-/// with "24%" (GPU), then "15W" (the whole Mac)
+/// with "24%" (GPU), then "31/23W" (from the power adapter / the whole Mac; on battery just "23W")
 /// over "50°" (hottest CPU die sensor), in two small lines, with Ollama (only while a model is loaded) and PyTorch
 /// indicators before the numbers. Labels are short and icons stand for words: the menu bar has little width.
 /// Everything else lives in the panel.
@@ -68,13 +68,13 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
     private func render() {
         guard let button = item.button else { return }
         button.image = Self.image(cpu: model.cpu.total, gpu: model.gpu?.utilization, power: model.power,
-                                  temperature: model.temps.cpuMax, network: model.network,
+                                  adapterPower: model.adapterPower, temperature: model.temps.cpuMax, network: model.network,
                                   ollama: model.ollamaState, torch: model.torchState)
         // No toolTip: on macOS 27.2 a status item's tooltip gets stuck after the pointer crosses the menu bar,
         // and every toolTip change moves it under the pointer, so text refreshed each tick dragged it across the screen.
     }
 
-    static func image(cpu: Double, gpu: Double?, power: Double?, temperature: Double?, network: NetStatus,
+    static func image(cpu: Double, gpu: Double?, power: Double?, adapterPower: Double?, temperature: Double?, network: NetStatus,
                       ollama: OllamaState? = nil, torch: TorchState? = nil) -> NSImage {
         let valueFont = NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .bold)
         let baselines: [CGFloat] = [12, 2]
@@ -96,7 +96,10 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
         let columns: [(widest: String, rows: [(NSImage?, String, Double)])] = [
             ("100%", [(symbol("cpu", color: .secondaryLabelColor, name: "CPU", size: 8), Fmt.percent(cpu), cpu),
                       (symbol("display", color: .secondaryLabelColor, name: "GPU", size: 8), gpu.map(Fmt.percent) ?? "—", gpu ?? 0)]),
-            ("100W", [(nil, Fmt.watts(power, unit: "W"), Fmt.powerLoad(power)), (nil, Fmt.degrees(temperature), Fmt.heat(temperature))]),
+            // Colored by the Mac's own power. The column is wider only while an adapter is connected.
+            (adapterPower == nil ? "100W" : "100/100W",
+             [(nil, Fmt.power(adapter: adapterPower, mac: power, unit: "W", slash: "/"), Fmt.powerLoad(power)),
+              (nil, Fmt.degrees(temperature), Fmt.heat(temperature))]),
         ]
 
         let glyphs = [ollama.flatMap(indicator), torch.flatMap(indicator)].compactMap { $0 }

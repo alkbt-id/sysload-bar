@@ -2,9 +2,10 @@ import Foundation
 import IOKit
 import IOKit.ps
 
-/// Power drawn by the whole Mac, from the SMC key PSTR ("system total"). Needs no root, unlike `powermetrics`.
-/// Battery telemetry in the IORegistry has about the same number, but it stays unchanged for tens of seconds.
-/// The interface is private: on a Mac without this key the power just becomes nil.
+/// Power drawn by the whole Mac, from the SMC key PSTR ("system total"), and power coming in from the adapter, from
+/// PDTR ("DC in"); the two differ by what the battery takes or gives. Needs no root, unlike `powermetrics`.
+/// Battery telemetry in the IORegistry has about the same numbers, but they stay unchanged for tens of seconds.
+/// The interface is private: on a Mac without a key its power just becomes nil.
 final class PowerMeter {
     /// The driver's SMCParamStruct, 80 bytes. KeyInfo is flattened into it: as a nested struct Swift would place
     /// `result` in that struct's tail padding, where the driver doesn't expect it.
@@ -25,27 +26,39 @@ final class PowerMeter {
     private static let handleEvent: UInt32 = 2      // kSMCHandleYPCEvent
     private static let readKey: UInt8 = 5           // kSMCReadKey
     private static let getKeyInfo: UInt8 = 9        // kSMCGetKeyInfo
-    private static let key = fourCC("PSTR")
     private static let float = fourCC("flt ")
 
     private static func fourCC(_ s: String) -> UInt32 { s.utf8.reduce(0) { $0 << 8 | UInt32($1) } }
 
     private var connection: io_connect_t = 0
-    private var request: Message?                   // nil: no such key on this Mac
+    private var system: Message?                    // nil: no such key on this Mac
+    private var adapter: Message?
 
     init() {
         let service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("AppleSMC"))
         defer { IOObjectRelease(service) }
-        guard service != 0, IOServiceOpen(service, mach_task_self_, 0, &connection) == KERN_SUCCESS,
-              let info = call(Message(key: Self.key, command: Self.getKeyInfo)),
-              info.size == 4, info.type == Self.float else { return }
-        // Key info doesn't change, so each read is one call instead of two.
-        request = Message(key: Self.key, size: info.size, type: info.type, command: Self.readKey)
+        guard service != 0, IOServiceOpen(service, mach_task_self_, 0, &connection) == KERN_SUCCESS else { return }
+        system = request("PSTR")
+        adapter = request("PDTR")
     }
 
     deinit { IOServiceClose(connection) }
 
-    func watts() -> Double? {
+    /// The whole Mac.
+    func watts() -> Double? { read(system) }
+
+    /// Coming in from the power adapter; nil on battery, where the sensor reads 0.
+    func adapterWatts() -> Double? { read(adapter).flatMap { $0 >= 0.5 ? $0 : nil } }
+
+    /// Key info doesn't change, so it's asked once and each read is one call instead of two.
+    private func request(_ key: String) -> Message? {
+        let key = Self.fourCC(key)
+        guard let info = call(Message(key: key, command: Self.getKeyInfo)),
+              info.size == 4, info.type == Self.float else { return nil }
+        return Message(key: key, size: info.size, type: info.type, command: Self.readKey)
+    }
+
+    private func read(_ request: Message?) -> Double? {
         guard let request, let reply = call(request) else { return nil }
         let w = Double(Float(bitPattern: reply.bytes.0))
         return (0..<1000).contains(w) ? w : nil     // also rules out NaN

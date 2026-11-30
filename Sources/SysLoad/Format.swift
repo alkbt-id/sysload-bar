@@ -79,6 +79,12 @@ enum Fmt {
     /// "15 Вт", or "15W" in the menu bar, whose labels are Latin too.
     static func watts(_ w: Double?, unit: String = " Вт") -> String { w.map { "\(Int($0.rounded()))\(unit)" } ?? "—" }
 
+    /// From the adapter / the whole Mac: "31 / 23 Вт", or "31/23W" in the menu bar; on battery just the Mac's "23 Вт".
+    static func power(adapter: Double?, mac: Double?, unit: String = " Вт", slash: String = " / ") -> String {
+        guard let adapter else { return watts(mac, unit: unit) }
+        return "\(Int(adapter.rounded()))\(slash)\(watts(mac, unit: unit))"
+    }
+
     /// Power as a 0...1 load for coloring: yellow from ~80 W, red near 100 W, which only a Max or Ultra chip reaches.
     static func powerLoad(_ w: Double?) -> Double { (w ?? 0) / 100 }
 

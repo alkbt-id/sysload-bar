@@ -177,8 +177,10 @@ private struct CPUSection: View {
             Columns {
                 KV(key: "Темп. макс", value: Fmt.degrees(model.temps.cpuMax), swatch: Palette.temperature, valueColor: Palette.color(Fmt.heat(model.temps.cpuMax)))
                 KV(key: "Темп. средн.", value: Fmt.degrees(model.temps.cpuAvg))
-                KV(key: "Потребление", value: Fmt.watts(model.power))
-                    .help("Сколько сейчас потребляет весь Mac; мгновенный замер, поэтому число скачет")
+                KV(key: model.adapterPower == nil ? "Потребление" : "БП / Ноут", value: Fmt.power(adapter: model.adapterPower, mac: model.power))
+                    .help(model.adapterPower == nil
+                          ? "Сколько сейчас потребляет весь Mac; мгновенный замер, поэтому число скачет"
+                          : "Сколько сейчас идёт от блока питания / сколько потребляет весь Mac; разницу берёт или добавляет батарея. Мгновенный замер, поэтому числа скачут")
             } right: {
                 KV(key: "SSD", value: Fmt.degrees(model.temps.ssd))
                 KV(key: "Батарея", value: Fmt.degrees(model.temps.battery))

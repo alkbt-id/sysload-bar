@@ -29,6 +29,7 @@ final class AppModel: ObservableObject {
     @Published var temps = Temperatures()
     @Published var power: Double?                // W, whole Mac; nil: no such sensor
     @Published var supply = PowerAdapter.Supply.unknown
+    @Published var adapterPower: Double?         // W, coming in from the adapter; nil: on battery or no such sensor
     @Published var interface: (name: String, ip: String?)?
     @Published var network = NetStatus()         // cable and Wi-Fi: off, up, or carrying the VPN or proxy
     @Published var history: [Sample] = []
@@ -82,6 +83,7 @@ final class AppModel: ObservableObject {
         gpu = sampler.gpu()
         temps = thermal.read(cpuOnly: !panelOpen)
         power = powerMeter.watts()
+        adapterPower = powerMeter.adapterWatts()
         memory = sampler.memory()
         (net, netTotals) = sampler.network()
         linkMonitor.record(sampler.interfaceBytes)
